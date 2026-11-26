@@ -51,7 +51,8 @@ Tokens are read **only** from the data directory or an explicit path. The app ne
 
 ```bash
 npm ci
-cp .env.example "%LOCALAPPDATA%\ProgressBoard\.env"   # or set PB_ENV_FILE
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\ProgressBoard" | Out-Null
+Copy-Item .env.example "$env:LOCALAPPDATA\ProgressBoard\.env"   # or set PB_ENV_FILE
 npm test
 npm run dev
 # open http://127.0.0.1:4317
