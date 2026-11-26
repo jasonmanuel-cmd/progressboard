@@ -1,0 +1,110 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readGitHubPush } from '../src/readers/github.js';
+import { readVercelState, normalizeDeploy } from '../src/readers/vercel.js';
+import { clearOutboundLog, getOutboundLog } from '../src/http-allowlist.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const fx = (name: string) => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8'));
+
+function fakeFetch(map: Record<string, any>) {
+  return async (url: string) => {
+    const u = new URL(url);
+    const key = u.origin + u.pathname;
+    const body = map[key] ?? map[url];
+    if (!body) return new Response('not found', { status: 404 });
+    const status = body.__status || 200;
+    const payload = { ...body }; delete payload.__status;
+    return new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
+  };
+}
+
+describe('GitHub reader', () => {
+  beforeEach(() => clearOutboundLog());
+
+  it('reports same when SHAs match', async () => {
+    const branch = fx('github-branch.json');
+    const res = await readGitHubPush({
+      owner: 'jay-builds', repo: 'coaihq', branch: 'main',
+      localHeadSha: branch.commit.sha,
+    }, { token: 'tok', fetchImpl: fakeFetch({ 'https://api.github.com/repos/jay-builds/coaihq/branches/main': branch }) });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.value.state).toBe('same');
+  });
+
+  it('reports ahead when local has commits remote does not', async () => {
+    const branch = fx('github-branch.json');
+    const compare = fx('github-compare-ahead.json'); // ahead_by=0 (remote ahead), behind_by=2 (local ahead)
+    const res = await readGitHubPush({
+      owner: 'jay-builds', repo: 'coaihq', branch: 'main',
+      localHeadSha: 'localsha',
+    }, { token: 'tok', fetchImpl: fakeFetch({
+      'https://api.github.com/repos/jay-builds/coaihq/branches/main': branch,
+      [`https://api.github.com/repos/jay-builds/coaihq/compare/localsha...${branch.commit.sha}`]: compare,
+    }) });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.state).toBe('ahead');
+      expect(res.value.ahead).toBe(2);
+      expect(res.value.behind).toBe(0);
+    }
+  });
+
+  it('returns unknown when token missing or repo unlinked', async () => {
+    const noToken = await readGitHubPush({ owner: 'o', repo: 'r', branch: 'main', localHeadSha: 'abc' }, { token: '' });
+    expect(noToken.ok).toBe(false);
+    const noRepo = await readGitHubPush({ owner: null, repo: null, branch: 'main', localHeadSha: 'abc' }, { token: 'tok' });
+    expect(noRepo.ok).toBe(false);
+  });
+});
+
+describe('Vercel reader', () => {
+  beforeEach(() => clearOutboundLog());
+
+  it('normalizes deploy detail and computes production match', async () => {
+    const detail = fx('vercel-deployment-detail.json');
+    const list = fx('vercel-deployments-production.json');
+    const fetchImpl = fakeFetch({
+      'https://api.vercel.com/v7/deployments': list,
+      'https://api.vercel.com/v13/deployments/dpl_prod_123': detail,
+    });
+    // Our fakeFetch ignores query string by pathname key; adapt by using full URL map
+    const fetchByUrl = async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname === '/v7/deployments') return new Response(JSON.stringify(list), { status: 200 });
+      if (u.pathname === '/v13/deployments/dpl_prod_123') return new Response(JSON.stringify(detail), { status: 200 });
+      return new Response('nf', { status: 404 });
+    };
+
+    const res = await readVercelState({ projectId: 'prj_coaihq', teamId: 'team_jay', pushedCommitSha: detail.meta.githubCommitSha }, { token: 'tok', fetchImpl: fetchByUrl });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.production?.state).toBe('READY');
+      expect(res.value.production?.commitSha).toBe(detail.meta.githubCommitSha);
+      expect(res.value.productionMatchesPushed).toBe(true);
+    }
+    const log = getOutboundLog();
+    expect(log.every(l => l.method === 'GET')).toBe(true);
+  });
+
+  it('reports production behind when SHAs differ', async () => {
+    const detail = fx('vercel-deployment-detail.json');
+    const fetchByUrl = async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname === '/v7/deployments') return new Response(JSON.stringify(fx('vercel-deployments-production.json')), { status: 200 });
+      if (u.pathname === '/v13/deployments/dpl_prod_123') return new Response(JSON.stringify(detail), { status: 200 });
+      return new Response('nf', { status: 404 });
+    };
+    const res = await readVercelState({ projectId: 'prj', teamId: null, pushedCommitSha: 'differentsha' }, { token: 'tok', fetchImpl: fetchByUrl });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.value.productionMatchesPushed).toBe(false);
+  });
+
+  it('normalizeDeploy pulls commit from meta.githubCommitSha', () => {
+    const d = normalizeDeploy({ id: 'x', readyState: 'READY', meta: { githubCommitSha: 'abc1234', githubCommitMessage: 'msg' }, createdAt: 1764057600000 });
+    expect(d.commitSha).toBe('abc1234');
+    expect(d.state).toBe('READY');
+  });
+});

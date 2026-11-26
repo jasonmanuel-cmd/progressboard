@@ -1,0 +1,14 @@
+{
+  "deployments": [
+    {
+      "uid": "dpl_prod_123",
+      "url": "coaihq-abc123.vercel.app",
+      "state": "READY",
+      "created": 1764057600000,
+      "meta": {
+        "githubCommitSha": "b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3",
+        "githubCommitMessage": "Add Stripe webhook handler"
+      }
+    }
+  ]
+}
