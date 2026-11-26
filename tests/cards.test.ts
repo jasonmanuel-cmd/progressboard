@@ -41,6 +41,17 @@ describe('evidence rules / attention', () => {
     const r = computeAttention(project(), unk('nope'), unk('nope'), unk('nope'), owner());
     expect(r.attention).toBe('active'); // unknown != needs-attention by itself per spec sort rule
   });
+
+  it('does not claim "Production behind pushed" when the pushed SHA is unknown', () => {
+    const vercelUnknownMatch = ok<VercelState>({
+      preview: null,
+      production: { id: 'd', url: 'u', state: 'READY', commitSha: 'abc', commitMessage: 'm', createdAt: null },
+      productionMatchesPushed: null,
+    });
+    const r = computeAttention(project(), localOk, unk<PushState>('GitHub token missing'), vercelUnknownMatch, owner());
+    expect(r.attention).toBe('active');
+    expect(r.reasons).not.toContain('Production behind pushed');
+  });
 });
 
 describe('card sorting', () => {

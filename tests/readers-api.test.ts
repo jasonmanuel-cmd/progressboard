@@ -52,6 +52,37 @@ describe('GitHub reader', () => {
     }
   });
 
+  it('reports ahead-unverified when the local commit is not on GitHub (compare 404)', async () => {
+    // A committed-but-not-pushed SHA does not exist on the server, so GitHub's
+    // compare endpoint returns 404. The board must not guess "diverged".
+    const branch = fx('github-branch.json');
+    const res = await readGitHubPush({
+      owner: 'jay-builds', repo: 'coaihq', branch: 'main',
+      localHeadSha: 'unpushed-local-sha',
+    }, { token: 'tok', fetchImpl: fakeFetch({
+      'https://api.github.com/repos/jay-builds/coaihq/branches/main': branch,
+    }) });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.state).toBe('ahead-unverified');
+      expect('detail' in res.value ? res.value.detail : '').toMatch(/not found|unverified/i);
+    }
+  });
+
+  it('returns Unknown when compare fails for a reason other than 404', async () => {
+    const branch = fx('github-branch.json');
+    const res = await readGitHubPush({
+      owner: 'jay-builds', repo: 'coaihq', branch: 'main',
+      localHeadSha: 'localsha',
+    }, { token: 'tok', fetchImpl: async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/branches/main')) return new Response(JSON.stringify(branch), { status: 200 });
+      return new Response('rate limited', { status: 403 });
+    } });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.reason).toMatch(/compare/i);
+  });
+
   it('returns unknown when token missing or repo unlinked', async () => {
     const noToken = await readGitHubPush({ owner: 'o', repo: 'r', branch: 'main', localHeadSha: 'abc' }, { token: '' });
     expect(noToken.ok).toBe(false);
@@ -100,6 +131,20 @@ describe('Vercel reader', () => {
     const res = await readVercelState({ projectId: 'prj', teamId: null, pushedCommitSha: 'differentsha' }, { token: 'tok', fetchImpl: fetchByUrl });
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.productionMatchesPushed).toBe(false);
+  });
+
+  it('leaves production match Unknown when the pushed commit is unknown', async () => {
+    // No pushed SHA (GitHub failed/unlinked) must never be read as "behind pushed".
+    const detail = fx('vercel-deployment-detail.json');
+    const fetchByUrl = async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname === '/v7/deployments') return new Response(JSON.stringify(fx('vercel-deployments-production.json')), { status: 200 });
+      if (u.pathname === '/v13/deployments/dpl_prod_123') return new Response(JSON.stringify(detail), { status: 200 });
+      return new Response('nf', { status: 404 });
+    };
+    const res = await readVercelState({ projectId: 'prj', teamId: null, pushedCommitSha: null }, { token: 'tok', fetchImpl: fetchByUrl });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.value.productionMatchesPushed).toBeNull();
   });
 
   it('normalizeDeploy pulls commit from meta.githubCommitSha', () => {

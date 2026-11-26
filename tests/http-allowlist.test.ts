@@ -34,6 +34,15 @@ describe('http allowlist', () => {
     expect(log[0].note).toMatch(/BLOCKED/);
   });
 
+  it('allowedFetch supplies an abort signal so a hung call cannot block refresh', async () => {
+    let seenSignal: unknown;
+    await allowedFetch('https://api.github.com/repos/o/r/branches/main', {}, async (_url, init) => {
+      seenSignal = init?.signal;
+      return new Response('{}', { status: 200 });
+    });
+    expect(seenSignal).toBeInstanceOf(AbortSignal);
+  });
+
   it('allowedFetch logs allowed calls and never logs token header values', async () => {
     const token = 'super-secret-token';
     await allowedFetch('https://api.github.com/repos/o/r/branches/main', {
