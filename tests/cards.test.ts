@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeAttention, compareCards, formatAge } from '../src/cards.js';
+import { computeAttention, compareCards, formatAge, remoteShaOf, shortSha } from '../src/cards.js';
 import type { Known, LocalGitState, OwnerFields, ProjectCard, ProjectConfig, PushState, VercelState } from '../src/types.js';
 
 function project(overrides: Partial<ProjectConfig> = {}): ProjectConfig {
@@ -42,6 +42,19 @@ describe('evidence rules / attention', () => {
     expect(r.attention).toBe('active'); // unknown != needs-attention by itself per spec sort rule
   });
 
+  it('flags a production deploy error and does not double-report a mismatch', () => {
+    const ghAhead = ok<PushState>({ state: 'ahead', ahead: 1, behind: 0, remoteSha: 'aaa' });
+    const vercelBad = ok<VercelState>({
+      preview: null,
+      production: { id: 'd', url: 'u', state: 'ERROR', commitSha: 'old', commitMessage: 'm', createdAt: null },
+      productionMatchesPushed: false,
+    });
+    const r = computeAttention(project(), localOk, ghAhead, vercelBad, owner());
+    expect(r.attention).toBe('needs-attention');
+    expect(r.reasons.filter(x => x === 'Production behind pushed')).toHaveLength(1);
+    expect(r.reasons).toContain('Production deploy error');
+  });
+
   it('does not claim "Production behind pushed" when the pushed SHA is unknown', () => {
     const vercelUnknownMatch = ok<VercelState>({
       preview: null,
@@ -72,5 +85,17 @@ describe('formatAge', () => {
   it('renders never for missing/epoch', () => {
     expect(formatAge(null)).toBe('never');
     expect(formatAge(new Date(0).toISOString())).toBe('never');
+  });
+});
+
+describe('sha helpers', () => {
+  it('returns null when a PushState has no remote SHA', () => {
+    expect(remoteShaOf({ state: 'no-remote', detail: 'n/a' })).toBeNull();
+    expect(remoteShaOf({ state: 'ahead', ahead: 1, behind: 0, remoteSha: 'abcdef123' })).toBe('abcdef123');
+  });
+
+  it('renders a placeholder for missing SHAs', () => {
+    expect(shortSha(null)).toBe('—');
+    expect(shortSha('abcdef123456')).toBe('abcdef1');
   });
 });

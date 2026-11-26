@@ -2,64 +2,67 @@
 
 ## Verdict
 
-The original 11-page Community Center blueprint is **strong and buildable**, but too large to land as one first cut. The Progress Board v1 scope you added is the right move: it keeps the best idea in the blueprint — **evidence-based project truth** — and cuts everything that doesn’t earn trust yet.
+The original 11-page Community Center blueprint is strong but too large for a first cut. The Progress Board v1 scope keeps the best idea — **evidence-based project truth** — and cuts everything that does not earn trust yet.
 
-This repo implements that v1 slice as a working local app with tests.
+This repo implements that v1 slice. On 2026-11-25 the audit findings below were fixed; the remaining work is real-world verification, not construction.
 
 ## What the v1 gets right
 
 - **Evidence rules enforced in code.** Local ≠ committed ≠ pushed ≠ preview ≠ production. Unknown stays unknown.
-- **Read-only by construction.** Local git uses read-only commands; outbound HTTP is GET-only behind an allowlist; no writes to GitHub/Vercel.
-- **Single-user, loopback-only.** Host-header guard blocks DNS rebinding; owner fields require same-origin POST + per-session CSRF token.
-- **No background complexity.** No watcher, no raw buffer, no purge cycle, no polling daemon, no LLM. Refresh is explicit.
+- **Read-only by construction.** Read-only git commands; GET-only outbound allowlist with timeout; no writes to GitHub/Vercel.
+- **Single-user, loopback-only.** Strict Host-header guard; owner fields require same-origin POST + per-session CSRF token.
+- **No background complexity.** No watcher, raw buffer, purge cycle, polling daemon or LLM. Refresh is explicit and parallel.
 - **Tested with recorded fixtures.** No live API calls in tests; throwaway git repos for local reader tests.
 
-## Gaps / risks to close before real Windows use
+## Audit findings — resolved 2026-11-25
 
-| Gap | Why it matters | Recommended fix |
+| Finding | Fix | Evidence |
 |---|---|---|
-| Node 24 pin | Spec targets Node 24 LTS; sandbox ran Node 20. | Install/pin Node 24 LTS on Windows; add `.nvmrc`/engines check. |
-| Windows Credential Manager | Tokens in `.env` are dev-only; spec prefers Credential Manager. | Add a small Windows credential adapter (DPAPI/Credential Manager) behind the same config interface. |
-| Project mapping UI/CLI | v1 seeds fixture projects; real use needs owner-approved mapping. | Add a simple owner-only “Add/Edit project” form or `node dist/cli.js projects add ...`. |
-| Vercel API field confirmation | Spec calls out `target` preview value and `meta.githubCommitSha` location. | Verify against live Vercel responses during real run; keep Unknown fallback (already implemented). |
-| GitHub compare semantics | Ahead/behind depends on compare direction; easy to invert. | Confirmed by tests with recorded fixtures; recheck against real repo during hand-check. |
-| Local process trust boundary | Loopback + no login means any local process can read the page. | Acceptable for v1; add real auth before any non-loopback exposure. |
-| SQLite durability/backup | Spec mentions backup/restore discipline. | Add `backup` command using SQLite backup API; keep DB in LocalAppData. |
-| Multi-machine folders | Projects on other PC show Local Unknown. | Correct for v1; later add per-machine agents or explicit export/import. |
+| Folder was not a git repo; "review the final commit" impossible | `git init` + baseline commit; TDD checkpoint commits | `git log --oneline` |
+| `npm test` failed (no dependencies on this machine) | `npm ci`; 49 tests now run here | `npm test` |
+| Node 24 not pinned | `.nvmrc` = 24, `engines.node >=24 <25`; verified on v24.22.3 | `package.json` |
+| Unknown pushed SHA became "Production behind pushed" | `productionMatchesPushed` is `null` unless both SHAs exist | `tests/readers-api.test.ts` |
+| Unpushed local commit mislabeled "diverged" | 404 compare → `ahead-unverified`; other failures → Unknown | `tests/readers-api.test.ts` |
+| Outbound fetch had no timeout | `AbortSignal.timeout` in `allowedFetch`, default 5000ms, configurable | `tests/http-allowlist.test.ts` |
+| Sequential refresh risked the 5s budget | `Promise.all` across projects with per-project failure isolation | `src/cards.ts` |
+| `.env` loaded from repo CWD | Env now loads from data dir or `PB_ENV_FILE`; README corrected | `tests/config.test.ts` |
+| No way to map real projects | `npm run pb -- projects add/list/park/remove` | `tests/cli.test.ts` |
+| No backup path | `npm run pb -- backup` using SQLite backup API | `tests/cli.test.ts` |
+| Host guard accepted `localhost:<anything>` | Strict host + numeric port validation | `tests/server.test.ts` |
+
+## Still open (human verification — step 3)
+
+| Gap | Why it matters | Owner action |
+|---|---|---|
+| Choose the machine | Scope says pick one; repo currently sits on Blunts' machine | Decide and record it; Jason's folders show Local Unknown |
+| Vercel team token | Projects sit under a team; token must be team-scoped | Create token with expiry, confirm scope |
+| Which repos | The 5 suggested projects are a guess | Confirm owners/repos/Vercel IDs with the CLI |
+| Unconfirmed API fields | `target=preview`, `meta.githubCommitSha`, compare counts | Check against live responses; keep Unknown fallback |
+| Not on Vercel | SmallClaimsPro deploys from Netlify | v1 shows "No deployment"; no Netlify reader by design |
+| Real hand-check | Fixtures are not proof | Map 5 real projects, verify each card against GitHub/Vercel |
+| Fresh-session review | Must review the final commit, not a sandbox copy | Run Claude Code in a fresh session on HEAD |
+| Windows Credential Manager | `.env` outside repo is supported, not DPAPI | Decide if Credential Manager is required before live use |
 
 ## Gaps deferred from the original 11-page blueprint (intentional)
 
-These are **not v1 bugs**; they are the right cuts:
+Newscaster / 2-hour bulletins; discussion board and owner-decision workflow; MCP / SessionStart hooks / Hermes; two-machine sync; file watcher / raw event buffer / atomic purge; any LLM summarization; agent logins / scoped identities; Windows autostart / Task Scheduler; 10k-event rehearsal.
 
-- Newscaster / 2-hour bulletins
-- Discussion board / owner decisions workflow beyond the 3 fields
-- MCP server / SessionStart hooks / Hermes
-- Two-machine sync
-- File watcher / raw event buffer / atomic purge cycle
-- Any LLM summarization
-- Agent logins / scoped identities
-- Windows autostart / Task Scheduler
-- 10k-event rehearsal
+## Verification performed on this machine
 
-## Suggested path after v1 earns trust
+- `npm ci` — dependencies installed (npm reported 7 advisories; see below).
+- `npm test` — **49/49 passing** across 7 files.
+- `npm run test:coverage` — statements/lines **85.8%**, functions **88.7%**, branches **71.3%**.
+- `npm run build` — `tsc --noEmit` clean.
+- `git log` — baseline, RED and GREEN checkpoint commits on `main`.
 
-1. **Real Windows hand-check.** Map 5 real projects, verify every card against GitHub/Vercel by hand, log outbound GETs.
-2. **Credential Manager + project mapping UI.** Make live mode safe and easy.
-3. **Test receipts.** Add structured test-receipt ingestion (the blueprint’s “proof needed” becomes provable).
-4. **Deterministic bulletin.** Only after cards are trusted; derive from snapshots, no LLM required.
-5. **Discussion/decisions.** Add owner decisions as first-class records before any agent-to-agent forum.
-6. **MCP read-only brief.** Expose `project_brief` read-only first; no shell/deploy/write tools.
+## Not verified here
 
-## What I verified here
-
-- `vitest run`: **25/25 tests passing** (allowlist, git-local, GitHub/Vercel recorded readers, evidence/attention/sort, server host guard + CSRF).
-- Fixture smoke run: server binds loopback, renders 5 project cards, shows Needs attention / Active / Parked states.
-- Outbound allowlist blocks non-GET and non-allowlisted paths; logs sanitize URLs and never include token values.
-
-## What I did not verify (environment limit)
-
-- Real Windows Node 24 LTS install/runtime.
+- Real Node 24 Windows runtime with live tokens (Node 24.22.3 is present, but no live calls were made).
 - Windows Credential Manager / DPAPI.
-- Live GitHub/Vercel API behavior against Jay’s real repos/projects/tokens.
-- DNS rebinding behavior in a real browser beyond Host-header guard unit/integration checks.
-- Task Scheduler/autostart (out of scope for v1).
+- Live GitHub/Vercel API field shapes against Jay's real projects.
+- DNS rebinding behavior in a real browser beyond Host-header tests.
+- Task Scheduler / autostart (out of scope for v1).
+
+## Dependency note
+
+`npm ci` reported 7 advisories (3 moderate, 2 high, 2 critical) in transitive packages. No fix was applied because `npm audit fix --force` changes major versions. Review before exposing the app beyond loopback.

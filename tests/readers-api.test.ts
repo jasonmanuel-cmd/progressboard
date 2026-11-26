@@ -83,6 +83,42 @@ describe('GitHub reader', () => {
     if (!res.ok) expect(res.reason).toMatch(/compare/i);
   });
 
+  it('reports behind when the remote branch has commits local does not', async () => {
+    const branch = fx('github-branch.json');
+    const cmp = { status: 'ahead', ahead_by: 2, behind_by: 0, total_commits: 2 };
+    const res = await readGitHubPush({
+      owner: 'jay-builds', repo: 'coaihq', branch: 'main', localHeadSha: 'localsha',
+    }, { token: 'tok', fetchImpl: fakeFetch({
+      'https://api.github.com/repos/jay-builds/coaihq/branches/main': branch,
+      [`https://api.github.com/repos/jay-builds/coaihq/compare/localsha...${branch.commit.sha}`]: cmp,
+    }) });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.value.state).toBe('behind');
+  });
+
+  it('reports unverified when compare omits the counts', async () => {
+    const branch = fx('github-branch.json');
+    const cmp = { status: 'diverged' };
+    const res = await readGitHubPush({
+      owner: 'jay-builds', repo: 'coaihq', branch: 'main', localHeadSha: 'localsha',
+    }, { token: 'tok', fetchImpl: fakeFetch({
+      'https://api.github.com/repos/jay-builds/coaihq/branches/main': branch,
+      [`https://api.github.com/repos/jay-builds/coaihq/compare/localsha...${branch.commit.sha}`]: cmp,
+    }) });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.value.state).toBe('unverified');
+  });
+
+  it('does not call GitHub when there is no local commit', async () => {
+    let calls = 0;
+    const res = await readGitHubPush({
+      owner: 'o', repo: 'r', branch: 'main', localHeadSha: null,
+    }, { token: 'tok', fetchImpl: async () => { calls++; return new Response('{}', { status: 200 }); } });
+    expect(res.ok).toBe(true);
+    expect(calls).toBe(0);
+    if (res.ok) expect(res.value.state).toBe('no-local-commit');
+  });
+
   it('returns unknown when token missing or repo unlinked', async () => {
     const noToken = await readGitHubPush({ owner: 'o', repo: 'r', branch: 'main', localHeadSha: 'abc' }, { token: '' });
     expect(noToken.ok).toBe(false);
@@ -131,6 +167,31 @@ describe('Vercel reader', () => {
     const res = await readVercelState({ projectId: 'prj', teamId: null, pushedCommitSha: 'differentsha' }, { token: 'tok', fetchImpl: fetchByUrl });
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.value.productionMatchesPushed).toBe(false);
+  });
+
+  it('returns Unknown when the project or token is missing', async () => {
+    const noProject = await readVercelState({ projectId: null, teamId: null, pushedCommitSha: 'abc' }, { token: 'tok' });
+    expect(noProject.ok).toBe(false);
+    const noToken = await readVercelState({ projectId: 'prj', teamId: null, pushedCommitSha: 'abc' }, { token: '' });
+    expect(noToken.ok).toBe(false);
+  });
+
+  it('renders no deployment when the list is empty', async () => {
+    const res = await readVercelState({ projectId: 'prj', teamId: null, pushedCommitSha: 'abc' }, {
+      token: 'tok',
+      fetchImpl: async () => new Response(JSON.stringify({ deployments: [] }), { status: 200 }),
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.preview).toBeNull();
+      expect(res.value.production).toBeNull();
+    }
+  });
+
+  it('normalizes a deploy that only has gitSource metadata', () => {
+    const d = normalizeDeploy({ id: 'x', readyState: 'BUILDING', gitSource: { sha: 'deadbeef', message: 'm' }, created: 1764057600000 });
+    expect(d.commitSha).toBe('deadbeef');
+    expect(d.state).toBe('BUILDING');
   });
 
   it('leaves production match Unknown when the pushed commit is unknown', async () => {
