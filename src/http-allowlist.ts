@@ -88,8 +88,12 @@ export async function allowedFetch(urlString: string, init: RequestInit = {}, fe
     throw new Error(`Outbound request blocked: ${check.reason}`);
   }
   entry.note = `allow:${check.rule}`;
+  // Bound every outbound call so one hung provider cannot stall a whole Refresh.
+  const configured = Number(process.env.PB_FETCH_TIMEOUT_MS || 5000);
+  const timeoutMs = Number.isFinite(configured) && configured > 0 ? configured : 5000;
+  const signal = init.signal ?? AbortSignal.timeout(timeoutMs);
   try {
-    const res = await fetchImpl(urlString, { ...init, method: 'GET' });
+    const res = await fetchImpl(urlString, { ...init, method: 'GET', signal });
     entry.status = res.status;
     entry.ok = res.ok;
     outboundLog.push(entry);

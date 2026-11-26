@@ -52,7 +52,7 @@ export async function refreshProject(project: ProjectConfig, opts: RefreshOption
   if (gh.ok) saveSnapshot(project.id, 'github', 'ok', gh.value, null);
   else saveSnapshot(project.id, 'github', 'unknown', {}, gh.reason);
 
-  const pushedSha = gh.ok ? (gh.value.remoteSha ?? null) : null;
+  const pushedSha = gh.ok ? remoteShaOf(gh.value) : null;
 
   // Vercel
   const vz = await readVercelState({
@@ -78,10 +78,18 @@ async function refreshProjectFixture(project: ProjectConfig, _opts: RefreshOptio
 
 export async function refreshAll(opts: RefreshOptions = {}): Promise<void> {
   const projects = listProjects();
-  // Sequential is fine for 5 projects; keeps logs readable. Could parallelize.
-  for (const p of projects) {
-    await refreshProject(p, opts);
-  }
+  // Parallel across projects so a 5-card refresh stays well under the 5s budget.
+  // better-sqlite3 writes synchronously, so result saving stays serialized by the event loop.
+  await Promise.all(projects.map(async (p) => {
+    try {
+      await refreshProject(p, opts);
+    } catch (e) {
+      const reason = `Refresh failed: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`;
+      for (const source of ['local', 'github', 'vercel'] as SourceName[]) {
+        saveSnapshot(p.id, source, 'unknown', {}, reason);
+      }
+    }
+  }));
 }
 
 export function buildCard(project: ProjectConfig): ProjectCard {
@@ -156,4 +164,9 @@ export function formatAge(iso: string | null | undefined): string {
 export function shortSha(sha: string | null | undefined): string {
   if (!sha) return '—';
   return sha.slice(0, 7);
+}
+
+/** PushState variants without a remote (no-remote/no-local-commit) carry no SHA. */
+export function remoteShaOf(state: PushState): string | null {
+  return 'remoteSha' in state ? state.remoteSha : null;
 }

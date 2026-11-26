@@ -35,7 +35,9 @@ export async function readVercelState(args: {
 
     const prodSha = production.value?.commitSha || null;
     const pushed = pushedCommitSha || null;
-    const productionMatchesPushed = prodSha && pushed ? prodSha === pushed : (prodSha || pushed ? false : null);
+    // A missing pushed SHA (GitHub Unknown) is not evidence that production is behind.
+    // Never turn an unknown into a confident mismatch.
+    const productionMatchesPushed = prodSha && pushed ? prodSha === pushed : null;
 
     return {
       ok: true,

@@ -34,7 +34,10 @@ function getOrCreateSession(sessionId: string | undefined): { id: string; sessio
 function isAllowedHost(hostHeader: string | undefined): boolean {
   if (!hostHeader) return false;
   const h = hostHeader.trim().toLowerCase();
-  return h === '127.0.0.1' || h === 'localhost' || h.startsWith('127.0.0.1:') || h.startsWith('localhost:');
+  const match = h.match(/^(127\.0\.0\.1|localhost)(?::(\d{1,5}))?$/);
+  if (!match) return false;
+  if (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535)) return false;
+  return true;
 }
 
 function pruneSessions(): void {

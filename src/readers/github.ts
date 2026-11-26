@@ -49,12 +49,20 @@ export async function readGitHubPush(args: {
     const compareUrl = `https://api.github.com/repos/${enc(owner)}/${enc(repo)}/compare/${enc(localHeadSha)}...${enc(remoteSha)}`;
     const cmpRes = await allowedFetch(compareUrl, { headers }, opts.fetchImpl);
     if (!cmpRes.ok) {
-      // Fallback: we know they differ, but can't compute ahead/behind
-      return { ok: true, value: { state: 'diverged', ahead: -1, behind: -1, remoteSha } };
+      if (cmpRes.status === 404) {
+        // The local SHA is not on GitHub: a committed-but-not-pushed commit.
+        // Direction/counts cannot be verified with the compare API, so say so.
+        return { ok: true, value: { state: 'ahead-unverified', remoteSha, detail: 'Local commit not found on GitHub; ahead/behind counts cannot be verified' } };
+      }
+      // Rate limit, permission or network failure is not evidence of any state.
+      return { ok: false, reason: `GitHub compare failed (${cmpRes.status})` };
     }
     const cmp: any = await cmpRes.json();
     const remoteAhead = num(cmp?.ahead_by); // remote has commits local doesn't => local is behind
     const localAhead = num(cmp?.behind_by);  // local has commits remote doesn't => local is ahead
+    if (remoteAhead < 0 || localAhead < 0) {
+      return { ok: true, value: { state: 'unverified', remoteSha, detail: 'Compare response missing ahead/behind counts' } };
+    }
     const status = String(cmp?.status || '');
 
     let state: PushState['state'];

@@ -19,8 +19,16 @@ function readDotEnv(filePath: string): void {
   }
 }
 
-// Load .env from CWD if present (dev convenience). Real deployment should keep .env outside repo.
-readDotEnv(path.resolve(process.cwd(), '.env'));
+// Tokens live OUTSIDE the repo: by default in the data dir (%LOCALAPPDATA%\ProgressBoard
+// on Windows), or at an explicit PB_ENV_FILE path. Never load a .env from CWD/repo root.
+function resolveEnvFile(): string {
+  if (process.env.PB_ENV_FILE) return path.resolve(process.env.PB_ENV_FILE);
+  const base = process.env.PB_DATA_DIR
+    ? path.resolve(process.env.PB_DATA_DIR)
+    : defaultDataDir();
+  return path.join(base, '.env');
+}
+readDotEnv(resolveEnvFile());
 
 export const config = {
   host: process.env.PB_HOST || '127.0.0.1',

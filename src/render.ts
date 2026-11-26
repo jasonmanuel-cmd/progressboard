@@ -1,5 +1,5 @@
 import type { ProjectCard, Known, LocalGitState, PushState, VercelState } from './types.js';
-import { formatAge, shortSha } from './cards.js';
+import { formatAge, remoteShaOf, shortSha } from './cards.js';
 
 function esc(s: string | null | undefined): string {
   return String(s ?? '')
@@ -62,6 +62,8 @@ function renderGithub(github: Known<PushState>, local: Known<LocalGitState>): st
   else if (v.state === 'ahead') { b = badge(`Ahead by ${v.ahead}`, 'warn'); detail = `Local has ${v.ahead} commit(s) not on GitHub; behind ${v.behind}. Committed, not pushed.`; }
   else if (v.state === 'behind') { b = badge(`Behind by ${v.behind}`, 'warn'); detail = `GitHub has ${v.behind} commit(s) not local; ahead ${v.ahead}.`; }
   else if (v.state === 'diverged') { b = badge('Diverged', 'bad'); detail = `Ahead ${v.ahead}, behind ${v.behind}.`; }
+  else if (v.state === 'ahead-unverified') { b = badge('Ahead · unverified', 'warn'); detail = v.detail; }
+  else if (v.state === 'unverified') { b = badge('Unverified', 'muted'); detail = v.detail; }
   else if (v.state === 'no-local-commit') { b = badge('No local commit', 'muted'); detail = v.detail; }
   else { b = badge('No remote', 'muted'); detail = v.detail; }
 
@@ -70,7 +72,7 @@ function renderGithub(github: Known<PushState>, local: Known<LocalGitState>): st
     <div class="field">
       <div class="field-label">Pushed</div>
       <div class="field-value">${b} ${origin}</div>
-      <div class="field-meta">${esc(detail)} · remote ${esc(shortSha(v.remoteSha))} · ${sourceAge(github.checkedAt)}</div>
+      <div class="field-meta">${esc(detail)} · remote ${esc(shortSha(remoteShaOf(v)))} · ${sourceAge(github.checkedAt)}</div>
     </div>`;
 }
 

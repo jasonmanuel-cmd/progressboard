@@ -47,8 +47,8 @@ describe('GitHub reader', () => {
     expect(res.ok).toBe(true);
     if (res.ok) {
       expect(res.value.state).toBe('ahead');
-      expect(res.value.ahead).toBe(2);
-      expect(res.value.behind).toBe(0);
+      expect('ahead' in res.value ? res.value.ahead : -1).toBe(2);
+      expect('behind' in res.value ? res.value.behind : -1).toBe(0);
     }
   });
 

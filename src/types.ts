@@ -22,6 +22,8 @@ export type PushState =
   | { state: 'ahead'; ahead: number; behind: number; remoteSha: string | null }
   | { state: 'behind'; ahead: number; behind: number; remoteSha: string | null }
   | { state: 'diverged'; ahead: number; behind: number; remoteSha: string | null }
+  | { state: 'ahead-unverified'; remoteSha: string | null; detail: string }
+  | { state: 'unverified'; remoteSha: string | null; detail: string }
   | { state: 'no-remote'; detail: string }
   | { state: 'no-local-commit'; detail: string };
 

@@ -40,6 +40,11 @@ describe('server guards', () => {
     expect(res.body).toContain('Progress Board v1');
   });
 
+  it('rejects a malformed localhost port instead of accepting any suffix', async () => {
+    const res = await app.inject({ method: 'GET', url: '/', headers: { host: 'localhost:notaport' } });
+    expect(res.statusCode).toBe(403);
+  });
+
   it('rejects owner save without valid CSRF token', async () => {
     const page = await app.inject({ method: 'GET', url: '/', headers: { host: '127.0.0.1:4317' } });
     const cookie = page.cookies.find((c: any) => c.name === 'pb_session');
