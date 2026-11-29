@@ -1,15 +1,18 @@
 import type { Known, LocalGitState, OwnerFields, ProjectCard, ProjectConfig, PushState, SourceName, VercelState } from './types.js';
 import { getOwnerFields, getSnapshot, listProjects, saveSnapshot } from './db.js';
-import { readLocalGit } from './readers/git-local.js';
+import { readLocalGit, readHeadSha } from './readers/git-local.js';
 import { readGitHubPush } from './readers/github.js';
 import { readVercelState } from './readers/vercel.js';
 import { config } from './config.js';
+import { isStale, shouldRefreshStored } from './freshness.js';
 
 export interface RefreshOptions {
   githubToken?: string;
   vercelToken?: string;
   vercelTeamId?: string;
   fixtureMode?: boolean;
+  /** Force a full read even when the snapshot is fresh and local HEAD is unchanged. */
+  force?: boolean;
 }
 
 export function snapshotToKnown<T>(projectId: string, source: SourceName): Known<T> {
@@ -27,8 +30,28 @@ export function snapshotToKnown<T>(projectId: string, source: SourceName): Known
   }
 }
 
+/** Cheap check: is a stored local snapshot both fresh and at the current HEAD? */
+export function projectNeedsRefresh(project: ProjectConfig, nowMs: number = Date.now()): boolean {
+  const snap = getSnapshot(project.id, 'local');
+  let storedHeadSha: string | null = null;
+  if (snap && snap.status === 'ok') {
+    try {
+      storedHeadSha = (JSON.parse(snap.payload_json) as LocalGitState).headSha ?? null;
+    } catch {
+      storedHeadSha = null;
+    }
+  }
+  return shouldRefreshStored({
+    currentHeadSha: readHeadSha(project.localPath),
+    storedHeadSha,
+    checkedAt: snap?.checked_at,
+    nowMs,
+  });
+}
+
 export async function refreshProject(project: ProjectConfig, opts: RefreshOptions = {}): Promise<void> {
   const fixture = opts.fixtureMode ?? config.fixtureMode;
+  if (!fixture && !opts.force && !projectNeedsRefresh(project)) return;
   if (fixture) {
     // In fixture mode, don't hit real sources; snapshots are seeded. But we do allow local git read if path exists.
     await refreshProjectFixture(project, opts);
@@ -103,6 +126,11 @@ export function buildCard(project: ProjectConfig): ProjectCard {
 
 export function buildAllCards(): ProjectCard[] {
   return listProjects().map(buildCard).sort(compareCards);
+}
+
+/** A card is stale when any of its sources was last checked too long ago. */
+export function isCardStale(card: ProjectCard, nowMs: number = Date.now()): boolean {
+  return [card.local, card.github, card.vercel].some(source => isStale(source.checkedAt, nowMs));
 }
 
 export function computeAttention(

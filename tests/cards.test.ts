@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeAttention, compareCards, formatAge, remoteShaOf, shortSha } from '../src/cards.js';
+import { computeAttention, compareCards, formatAge, isCardStale, remoteShaOf, shortSha } from '../src/cards.js';
 import type { Known, LocalGitState, OwnerFields, ProjectCard, ProjectConfig, PushState, VercelState } from '../src/types.js';
 
 function project(overrides: Partial<ProjectConfig> = {}): ProjectConfig {
@@ -97,5 +97,37 @@ describe('sha helpers', () => {
   it('renders a placeholder for missing SHAs', () => {
     expect(shortSha(null)).toBe('—');
     expect(shortSha('abcdef123456')).toBe('abcdef1');
+  });
+});
+
+
+describe('stale evidence', () => {
+  const NOW = Date.parse('2026-11-28T12:00:00.000Z');
+  const fresh = new Date(NOW - 5 * 60_000).toISOString();
+  const old = new Date(NOW - 3 * 60 * 60_000).toISOString();
+
+  function cardWith(times: { local?: string; github?: string; vercel?: string }): any {
+    const mk = (checkedAt: string): any => ({ status: 'ok', value: {}, checkedAt });
+    return {
+      project: project(),
+      local: mk(times.local ?? fresh),
+      github: mk(times.github ?? fresh),
+      vercel: mk(times.vercel ?? fresh),
+      owner: owner(),
+      attention: 'active',
+      attentionReasons: [],
+    };
+  }
+
+  it('is not stale when every source was checked recently', () => {
+    expect(isCardStale(cardWith({}), NOW)).toBe(false);
+  });
+
+  it('is stale when the newest source check is old', () => {
+    expect(isCardStale(cardWith({ local: old, github: old, vercel: old }), NOW)).toBe(true);
+  });
+
+  it('is stale when any one source is old', () => {
+    expect(isCardStale(cardWith({ local: fresh, github: old, vercel: fresh }), NOW)).toBe(true);
   });
 });

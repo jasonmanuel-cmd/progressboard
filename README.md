@@ -78,20 +78,23 @@ npm run pb -- backup [destination.db]
 
 `PB_FETCH_TIMEOUT_MS` (default `5000`) bounds each outbound call. Refresh runs projects in parallel.
 
+Refresh is incremental: a project is skipped when its stored snapshot is under 30 minutes old and the local HEAD SHA has not changed. GitHub `compare/<local>...<remote>` results and Vercel deployment details are cached in-process by immutable key (SHA pair / deployment id), so repeat refreshes avoid most provider calls. Use the per-card **Refresh** button to force a single project without waiting for the others. Cards with any source check over 30 minutes old get a **Stale** badge and are counted in **Stale evidence**.
+
 ## Security / safety guards
 
 - Binds `127.0.0.1` only.
 - Rejects any `Host` header that is not `127.0.0.1[:port]` or `localhost[:port]` with a numeric port (DNS rebinding guard).
-- Only writes are owner fields and local SQLite mapping/backup, via same-origin POST with a per-session CSRF token, or the explicit local CLI.
+- Only writes are owner fields and local SQLite mapping/backup, via same-origin POST with a per-session CSRF token (`SameSite=Strict`), or the explicit local CLI.
 - Outbound calls are **GET-only** behind a strict host+path allowlist, with an abort timeout.
 - Call logs contain method + sanitized URL only; no token values.
 - No `git fetch/pull/commit/push`; local git reader uses read-only commands only.
+- HTML is served `Cache-Control: no-store` with a `Content-Security-Policy` allowing only same-origin styles/forms and no framing.
 
 ## Tests and verification
 
 ```bash
-npm test              # 49 tests, recorded responses + throwaway repos, no live APIs
-npm run test:coverage # statements/lines 85.8%, functions 88.7%, branches 71.3%
+npm test              # 77 tests, recorded responses + throwaway repos, no live APIs
+npm run test:coverage # statements/lines 89.1%, functions 92.4%, branches 70.9%
 npm run build         # tsc --noEmit
 ```
 
@@ -108,9 +111,11 @@ src/
   config.ts          # Env/config (outside-repo .env), data dir
   cli.ts             # Project mapping + backup commands
   http-allowlist.ts  # GET-only allowlist, timeout, sanitized logging
+  freshness.ts       # 30-minute staleness and incremental-refresh decision
+  http-cache.ts      # in-process cache for immutable provider responses
   readers/           # git-local, github, vercel
 public/styles.css
-tests/               # 7 test files + recorded fixtures
+tests/               # 10 test files + recorded fixtures
 docs/testing/        # TDD evidence report
 ```
 
@@ -120,7 +125,7 @@ docs/testing/        # TDD evidence report
 - **Live API fields still need real verification** (`target=preview`, `meta.githubCommitSha`, compare counts). Unknown fallbacks are implemented.
 - **Windows Credential Manager** is not implemented; `.env` outside the repo is supported.
 - **Cross-machine**: projects on another PC show Local as Unknown. One machine first.
-- **Branch coverage 71.3%** — statements/lines/functions exceed 80%; reader edge branches remain partly untested.
+- **Branch coverage 70.9%** — statements/lines/functions exceed 85%; reader edge branches remain partly untested.
 - **Step 3 is still yours**: real tokens, 5 real projects, hand-check, and a fresh-session review of the final commit.
 
 ## Out of scope (by design)

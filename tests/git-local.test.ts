@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { readLocalGit, parsePorcelainV2, parseOwnerRepo } from '../src/readers/git-local.js';
+import { readLocalGit, readHeadSha, parsePorcelainV2, parseOwnerRepo } from '../src/readers/git-local.js';
 
 function git(args: string[], cwd: string) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -58,5 +58,26 @@ describe('git-local reader', () => {
     const missing = readLocalGit('/no/such/path/hopefully');
     expect(missing.ok).toBe(false);
     if (!missing.ok) expect(missing.reason).toMatch(/not found|not linked/i);
+  });
+});
+
+
+describe('readHeadSha', () => {
+  it('returns the full HEAD sha for a repo', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-head-'));
+    git(['init', '-b', 'main'], dir);
+    git(['config', 'user.email', 'test@example.com'], dir);
+    git(['config', 'user.name', 'Test'], dir);
+    fs.writeFileSync(path.join(dir, 'f.txt'), 'x\n');
+    git(['add', 'f.txt'], dir);
+    git(['commit', '-m', 'Initial'], dir);
+    const sha = readHeadSha(dir);
+    expect(sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(sha).toBe(git(['rev-parse', 'HEAD'], dir));
+  });
+
+  it('returns null for a missing or unlinked path', () => {
+    expect(readHeadSha(null)).toBeNull();
+    expect(readHeadSha('/no/such/path/hopefully')).toBeNull();
   });
 });

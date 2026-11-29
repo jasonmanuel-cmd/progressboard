@@ -7,7 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config, ensureDataDir } from './config.js';
-import { buildAllCards, refreshAll } from './cards.js';
+import { buildAllCards, refreshAll, refreshProject } from './cards.js';
 import { renderPage } from './render.js';
 import { getProject, seedFixtureProjects, setOwnerFields } from './db.js';
 import { getOutboundLog } from './http-allowlist.js';
@@ -84,11 +84,13 @@ export async function buildServer() {
     if (isNew || sid !== id) {
       reply.setCookie(config.sessionCookieName, id, {
         httpOnly: true,
-        sameSite: 'lax',
+        sameSite: 'strict',
         path: '/',
         secure: false, // loopback only
       });
     }
+    reply.header('Cache-Control', 'no-store');
+    reply.header('Content-Security-Policy', "default-src 'self'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     const cards = buildAllCards();
     const refreshedAt = newestCheckedAt(cards);
     const notice = (req.query as any)?.saved === '1' ? 'Owner fields saved.' : (req.query as any)?.refreshed === '1' ? 'Refresh complete.' : undefined;
@@ -109,6 +111,24 @@ export async function buildServer() {
     }
     await refreshAll();
     reply.redirect('/?refreshed=1');
+  });
+
+  app.post('/projects/:id/refresh', async (req, reply) => {
+    const sid = req.cookies[config.sessionCookieName];
+    const { session } = getOrCreateSession(sid);
+    const body = req.body as any;
+    if (!body || body._csrf !== session.csrfToken) {
+      reply.code(403).type('text/plain').send('Forbidden: invalid CSRF token');
+      return;
+    }
+    const { id } = req.params as any;
+    const project = getProject(id);
+    if (!project) {
+      reply.code(404).type('text/plain').send('Project not found');
+      return;
+    }
+    await refreshProject(project, { force: true });
+    reply.redirect(`/?refreshed=1&project=${encodeURIComponent(id)}`);
   });
 
   app.post('/projects/:id/owner', async (req, reply) => {

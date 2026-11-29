@@ -1,5 +1,5 @@
 import type { ProjectCard, Known, LocalGitState, PushState, VercelState } from './types.js';
-import { formatAge, remoteShaOf, shortSha } from './cards.js';
+import { formatAge, isCardStale, remoteShaOf, shortSha } from './cards.js';
 
 function esc(s: string | null | undefined): string {
   return String(s ?? '')
@@ -145,6 +145,7 @@ function renderCard(card: ProjectCard, csrfToken: string): string {
   const attBadge = card.attention === 'needs-attention' ? badge('Needs attention', 'bad')
     : card.attention === 'parked' ? badge('Parked', 'muted')
     : badge('Active', 'info');
+  const staleBadge = isCardStale(card) ? badge('Stale', 'warn') : '';
   const reasons = card.attentionReasons.length ? `<div class="attention-reasons">${card.attentionReasons.map(r => `<span class="reason-chip">${esc(r)}</span>`).join('')}</div>` : '';
   return `
   <article class="card ${attClass}">
@@ -154,7 +155,13 @@ function renderCard(card: ProjectCard, csrfToken: string): string {
         <h2 class="card-title">${esc(card.project.name)}</h2>
         <div class="card-sub">${esc([card.project.githubOwner, card.project.githubRepo].filter(Boolean).join('/') || 'No GitHub repo linked')}${card.project.vercelProjectId ? ` · vercel:${esc(card.project.vercelProjectId)}` : ' · not on Vercel'}</div>
       </div>
-      <div class="card-status">${attBadge}</div>
+      <div class="card-status">
+        ${attBadge}${staleBadge}
+        <form method="post" action="/projects/${esc(card.project.id)}/refresh" class="refresh-form">
+          <input type="hidden" name="_csrf" value="${esc(csrfToken)}" />
+          <button type="submit" class="btn btn-small">Refresh</button>
+        </form>
+      </div>
     </header>
     ${reasons}
     <div class="card-grid">
@@ -177,6 +184,7 @@ export function renderPage(cards: ProjectCard[], csrfToken: string, opts: { fixt
     attention: cards.filter(c => c.attention === 'needs-attention').length,
     active: cards.filter(c => c.attention === 'active').length,
     parked: cards.filter(c => c.attention === 'parked').length,
+    stale: cards.filter(c => isCardStale(c)).length,
   };
   return `<!doctype html>
 <html lang="en">
@@ -209,6 +217,7 @@ export function renderPage(cards: ProjectCard[], csrfToken: string, opts: { fixt
       <div class="summary-card summary-bad"><div class="summary-num">${counts.attention}</div><div class="summary-label">Needs attention</div></div>
       <div class="summary-card summary-info"><div class="summary-num">${counts.active}</div><div class="summary-label">Active</div></div>
       <div class="summary-card summary-muted"><div class="summary-num">${counts.parked}</div><div class="summary-label">Parked</div></div>
+      <div class="summary-card summary-warn"><div class="summary-num">${counts.stale}</div><div class="summary-label">Stale evidence</div></div>
       <div class="summary-card summary-wide"><div class="summary-label">Last refresh</div><div class="summary-value">${esc(opts.refreshedAt ? formatAge(opts.refreshedAt) : 'never')} <span class="muted">${esc(opts.refreshedAt || '')}</span></div></div>
     </section>
 

@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { readGitHubPush } from '../src/readers/github.js';
 import { readVercelState, normalizeDeploy } from '../src/readers/vercel.js';
 import { clearOutboundLog, getOutboundLog } from '../src/http-allowlist.js';
+import { clearHttpCache } from '../src/http-cache.js';
+
+beforeEach(() => clearHttpCache());
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fx = (name: string) => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8'));
@@ -212,5 +215,59 @@ describe('Vercel reader', () => {
     const d = normalizeDeploy({ id: 'x', readyState: 'READY', meta: { githubCommitSha: 'abc1234', githubCommitMessage: 'msg' }, createdAt: 1764057600000 });
     expect(d.commitSha).toBe('abc1234');
     expect(d.state).toBe('READY');
+  });
+});
+
+describe('immutable response caching', () => {
+  it('reuses a cached GitHub compare response for the same SHA pair', async () => {
+    const branch = fx('github-branch.json');
+    const compare = fx('github-compare-ahead.json');
+    let compareCalls = 0;
+    let branchCalls = 0;
+    const fetchImpl = async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/branches/main')) {
+        branchCalls++;
+        return new Response(JSON.stringify(branch), { status: 200 });
+      }
+      if (u.pathname.includes('/compare/')) {
+        compareCalls++;
+        return new Response(JSON.stringify(compare), { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    };
+    const args = { owner: 'jay-builds', repo: 'coaihq', branch: 'main', localHeadSha: 'localsha' };
+    const first = await readGitHubPush(args, { token: 'tok', fetchImpl });
+    const second = await readGitHubPush(args, { token: 'tok', fetchImpl });
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    expect(compareCalls).toBe(1);
+    expect(branchCalls).toBe(2);
+  });
+
+  it('reuses a cached Vercel deployment detail by deployment id', async () => {
+    const list = fx('vercel-deployments-production.json');
+    const detail = fx('vercel-deployment-detail.json');
+    let listCalls = 0;
+    let detailCalls = 0;
+    const fetchImpl = async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname === '/v7/deployments') {
+        listCalls++;
+        return new Response(JSON.stringify(list), { status: 200 });
+      }
+      if (u.pathname === '/v13/deployments/dpl_prod_123') {
+        detailCalls++;
+        return new Response(JSON.stringify(detail), { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    };
+    const args = { projectId: 'prj', teamId: null, pushedCommitSha: detail.meta.githubCommitSha };
+    const first = await readVercelState(args, { token: 'tok', fetchImpl });
+    const second = await readVercelState(args, { token: 'tok', fetchImpl });
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    expect(detailCalls).toBe(1);
+    expect(listCalls).toBe(4);
   });
 });

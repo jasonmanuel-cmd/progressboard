@@ -71,6 +71,18 @@ export function readLocalGit(localPath: string | null): GitLocalRead {
   }
 }
 
+/** Cheap change detector for incremental refresh: just the local HEAD sha. */
+export function readHeadSha(localPath: string | null): string | null {
+  if (!localPath) return null;
+  const resolved = path.resolve(localPath);
+  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) return null;
+  try {
+    return git(['rev-parse', 'HEAD'], resolved) || null;
+  } catch {
+    return null;
+  }
+}
+
 export function parsePorcelainV2(raw: string): { branch: string | null; changedFiles: number } {
   let branch: string | null = null;
   let changedFiles = 0;

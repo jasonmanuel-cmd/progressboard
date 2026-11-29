@@ -1,4 +1,5 @@
 import { allowedFetch, type FetchLike } from '../http-allowlist.js';
+import { cachedJson } from '../http-cache.js';
 import type { DeployState, VercelState } from '../types.js';
 
 export interface VercelReadOk { ok: true; value: VercelState }
@@ -77,12 +78,16 @@ async function fetchLatestDeploy(args: {
   // Fetch detail for commit sha (meta.githubCommitSha) - spec says confirm during build; fall back gracefully.
   const detailQs = teamId ? `?teamId=${encodeURIComponent(teamId)}` : '';
   const detailUrl = `https://api.vercel.com/v13/deployments/${encodeURIComponent(id)}${detailQs}`;
-  const detailRes = await allowedFetch(detailUrl, { headers }, fetchImpl);
-  if (!detailRes.ok) {
+  // A deployment id is immutable; cache its detail across refreshes.
+  const detail: any = await cachedJson(`vercel:deploy:${id}`, async () => {
+    const detailRes = await allowedFetch(detailUrl, { headers }, fetchImpl);
+    if (!detailRes.ok) return null;
+    return await detailRes.json();
+  });
+  if (!detail) {
     // fall back to list data
     return { ok: true, value: normalizeDeploy(d) };
   }
-  const detail: any = await detailRes.json();
   return { ok: true, value: normalizeDeploy(detail, d) };
 }
 
