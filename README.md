@@ -72,9 +72,11 @@ npm run pb -- projects add --name "Elite Auto Spa" --local "C:\path\to\repo" --o
 npm run pb -- projects park <id> [true|false]
 npm run pb -- projects remove <id>
 npm run pb -- backup [destination.db]
+npm run pb -- doctor
 ```
 
-4. Run `npm run dev`, open `http://127.0.0.1:4317`, press **Refresh all**, and hand-check each card against GitHub and Vercel.
+4. Run `npm run pb -- doctor` for a JSON readiness report (token presence, project mapping, local paths, snapshot freshness). It never prints token values.
+5. Run `npm run dev`, open `http://127.0.0.1:4317`, press **Refresh all**, and hand-check each card against GitHub and Vercel.
 
 `PB_FETCH_TIMEOUT_MS` (default `5000`) bounds each outbound call. Refresh runs projects in parallel.
 
@@ -93,7 +95,7 @@ Refresh is incremental: a project is skipped when its stored snapshot is under 3
 ## Tests and verification
 
 ```bash
-npm test              # 77 tests, recorded responses + throwaway repos, no live APIs
+npm test              # 80 tests, recorded responses + throwaway repos, no live APIs
 npm run test:coverage # statements/lines 89.1%, functions 92.4%, branches 70.9%
 npm run build         # tsc --noEmit
 ```
@@ -115,7 +117,7 @@ src/
   http-cache.ts      # in-process cache for immutable provider responses
   readers/           # git-local, github, vercel
 public/styles.css
-tests/               # 10 test files + recorded fixtures
+tests/               # 11 test files + recorded fixtures
 docs/testing/        # TDD evidence report
 ```
 
